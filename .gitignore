@@ -1,0 +1,38 @@
+# Chan thu muc thu vien nang
+node_modules/
+**/node_modules/
+vendor/
+**/vendor/
+
+# Chan cac file mat khau/API key
+.env
+**/.env
+.env.*
+**/.env.*
+
+# Giu lai file mau .env.example
+!.env.example
+!**/.env.example
+
+# Chan database va file build tam
+*.sqlite
+*.sqlite3
+/frontend/dist/
+/frontend/.vite/
+/backend/public/build/
+/backend/public/hot
+/backend/public/storage
+/backend/storage/*.key
+/backend/bootstrap/cache/*.php
+
+# File rac he dieu hanh va IDE
+.DS_Store
+Thumbs.db
+.phpunit.result.cache
+
+# Thu muc anh chup man hinh
+/screenshots/
+
+# Cong cu va du lieu mail local
+/backend/mailpit.exe
+/backend/nong-san-sach*
