@@ -23,7 +23,7 @@ jobs:
       - name: 3. Build React sang file tĩnh
         # Nếu frontend nằm ở thư mục con (ví dụ: frontend), thêm dòng: working-directory: ./frontend
         run: |
-          npm ci
+          npm install
           npm run build
 
       # --- PHẦN 2: CHUẨN BỊ BACKEND (LARAVEL) ---
