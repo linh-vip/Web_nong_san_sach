@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class TepBangChung extends Model
 {
     // Model lưu tệp đính kèm bằng chứng cho khiếu nại.
-    protected $table = 'Tep_bang_chung';
+    protected $table = 'tep_bang_chung';
 
     protected $primaryKey = 'Ma_tep';
 

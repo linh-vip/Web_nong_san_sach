@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class ChiTietGoi extends Model
 {
     // Model liên kết sản phẩm với gói đăng ký định kỳ.
-    protected $table = 'Chi_tiet_goi';
+    protected $table = 'chi_tiet_goi';
 
     protected $primaryKey = 'Ma_ct_goi';
 

@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class GioHang extends Model
 {
     // Model đại diện cho giỏ hàng của người dùng.
-    protected $table = 'Gio_hang';
+    protected $table = 'gio_hang';
 
     protected $primaryKey = 'Ma_gio_hang';
 

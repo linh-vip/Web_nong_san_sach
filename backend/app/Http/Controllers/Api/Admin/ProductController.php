@@ -50,8 +50,26 @@ class ProductController extends Controller
             ->with($withRelations)
             ->withCount('chungNhans')
             ->select('san_pham.*')
-            ->selectRaw('fn_ton_kho_kha_dung(san_pham.Ma_san_pham) as available_stock')
-            ->selectRaw('fn_gia_ban_hien_tai(san_pham.Ma_san_pham) as current_price')
+            ->selectRaw("(SELECT COALESCE(SUM(lh.So_luong_con_lai), 0.00)
+                FROM lo_hang AS lh
+                INNER JOIN lo_canh_tac AS lct ON lct.Ma_lo_canh_tac = lh.Ma_lo_canh_tac
+                WHERE lct.Ma_san_pham = san_pham.Ma_san_pham
+                  AND lh.Trang_thai IN ('Con_hang', 'Sap_het_han')
+                  AND lh.Han_su_dung >= CURDATE()
+                  AND lh.So_luong_con_lai > 0) AS available_stock")
+            ->selectRaw("COALESCE((
+                SELECT MIN(ctfs.Gia_giam)
+                FROM chi_tiet_flash_sale AS ctfs
+                INNER JOIN chuong_trinh_flash_sale AS fs ON fs.Ma_flash_sale = ctfs.Ma_flash_sale
+                INNER JOIN lo_hang AS lh ON lh.Ma_lo_hang = ctfs.Ma_lo_hang
+                INNER JOIN lo_canh_tac AS lct ON lct.Ma_lo_canh_tac = lh.Ma_lo_canh_tac
+                WHERE lct.Ma_san_pham = san_pham.Ma_san_pham
+                  AND fs.Trang_thai = 'Dang_dien_ra'
+                  AND NOW() BETWEEN fs.Thoi_gian_bat_dau AND fs.Thoi_gian_ket_thuc
+                  AND ctfs.So_luong_da_ban < ctfs.So_luong_gioi_han
+                  AND lh.Trang_thai IN ('Con_hang', 'Sap_het_han')
+                  AND lh.So_luong_con_lai > 0
+            ), san_pham.Gia_ban, 0.00) AS current_price")
             ->orderByDesc('Ma_san_pham');
 
         if ($request->filled('category_id') && $request->query('category_id') !== 'ALL') {
@@ -318,8 +336,26 @@ class ProductController extends Controller
         $sp = SanPham::with($withRelations)
             ->withCount('chungNhans')
             ->select('san_pham.*')
-            ->selectRaw('fn_ton_kho_kha_dung(san_pham.Ma_san_pham) as available_stock')
-            ->selectRaw('fn_gia_ban_hien_tai(san_pham.Ma_san_pham) as current_price')
+            ->selectRaw("(SELECT COALESCE(SUM(lh.So_luong_con_lai), 0.00)
+                FROM lo_hang AS lh
+                INNER JOIN lo_canh_tac AS lct ON lct.Ma_lo_canh_tac = lh.Ma_lo_canh_tac
+                WHERE lct.Ma_san_pham = san_pham.Ma_san_pham
+                  AND lh.Trang_thai IN ('Con_hang', 'Sap_het_han')
+                  AND lh.Han_su_dung >= CURDATE()
+                  AND lh.So_luong_con_lai > 0) AS available_stock")
+            ->selectRaw("COALESCE((
+                SELECT MIN(ctfs.Gia_giam)
+                FROM chi_tiet_flash_sale AS ctfs
+                INNER JOIN chuong_trinh_flash_sale AS fs ON fs.Ma_flash_sale = ctfs.Ma_flash_sale
+                INNER JOIN lo_hang AS lh ON lh.Ma_lo_hang = ctfs.Ma_lo_hang
+                INNER JOIN lo_canh_tac AS lct ON lct.Ma_lo_canh_tac = lh.Ma_lo_canh_tac
+                WHERE lct.Ma_san_pham = san_pham.Ma_san_pham
+                  AND fs.Trang_thai = 'Dang_dien_ra'
+                  AND NOW() BETWEEN fs.Thoi_gian_bat_dau AND fs.Thoi_gian_ket_thuc
+                  AND ctfs.So_luong_da_ban < ctfs.So_luong_gioi_han
+                  AND lh.Trang_thai IN ('Con_hang', 'Sap_het_han')
+                  AND lh.So_luong_con_lai > 0
+            ), san_pham.Gia_ban, 0.00) AS current_price")
             ->findOrFail($productId);
 
         return $this->formatProduct($sp);

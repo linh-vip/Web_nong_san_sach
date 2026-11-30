@@ -110,8 +110,26 @@ class StorefrontController extends Controller
                 'sp.Ten_san_pham as name',
                 'sp.Don_vi_tinh as unit',
                 'sp.Gia_ban as base_price',
-                DB::raw('fn_gia_ban_hien_tai(sp.Ma_san_pham) as current_price'),
-                DB::raw('fn_ton_kho_kha_dung(sp.Ma_san_pham) as available_stock'),
+                DB::raw("COALESCE((
+                    SELECT MIN(ctfs.Gia_giam)
+                    FROM chi_tiet_flash_sale AS ctfs
+                    INNER JOIN chuong_trinh_flash_sale AS fs ON fs.Ma_flash_sale = ctfs.Ma_flash_sale
+                    INNER JOIN lo_hang AS lh ON lh.Ma_lo_hang = ctfs.Ma_lo_hang
+                    INNER JOIN lo_canh_tac AS lct ON lct.Ma_lo_canh_tac = lh.Ma_lo_canh_tac
+                    WHERE lct.Ma_san_pham = sp.Ma_san_pham
+                      AND fs.Trang_thai = 'Dang_dien_ra'
+                      AND NOW() BETWEEN fs.Thoi_gian_bat_dau AND fs.Thoi_gian_ket_thuc
+                      AND ctfs.So_luong_da_ban < ctfs.So_luong_gioi_han
+                      AND lh.Trang_thai IN ('Con_hang', 'Sap_het_han')
+                      AND lh.So_luong_con_lai > 0
+                ), sp.Gia_ban, 0.00) as current_price"),
+                DB::raw("(SELECT COALESCE(SUM(lh.So_luong_con_lai), 0.00)
+                    FROM lo_hang AS lh
+                    INNER JOIN lo_canh_tac AS lct ON lct.Ma_lo_canh_tac = lh.Ma_lo_canh_tac
+                    WHERE lct.Ma_san_pham = sp.Ma_san_pham
+                      AND lh.Trang_thai IN ('Con_hang', 'Sap_het_han')
+                      AND lh.Han_su_dung >= CURDATE()
+                      AND lh.So_luong_con_lai > 0) as available_stock"),
                 'sp.Hinh_anh_dai_dien as image',
                 'nt.Ten_nong_trai as origin',
                 DB::raw('COALESCE(sales.total_sold, 0) as sold_count'),

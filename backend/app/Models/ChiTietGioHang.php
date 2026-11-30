@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class ChiTietGioHang extends Model
 {
     // Model lưu từng sản phẩm cùng số lượng trong giỏ hàng.
-    protected $table = 'Chi_tiet_gio_hang';
+    protected $table = 'chi_tiet_gio_hang';
 
     protected $primaryKey = 'Ma_ct_gio_hang';
 

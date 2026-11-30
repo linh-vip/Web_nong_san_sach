@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class GoiDinhKy extends Model
 {
     // Model định nghĩa gói mua hàng theo chu kỳ.
-    protected $table = 'Goi_dinh_ky';
+    protected $table = 'goi_dinh_ky';
 
     protected $primaryKey = 'Ma_goi';
 

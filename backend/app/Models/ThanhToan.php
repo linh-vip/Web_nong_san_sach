@@ -7,7 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 class ThanhToan extends Model
 {
     // Model ghi nhận giao dịch thanh toán của đơn hàng.
-    protected $table = 'Thanh_toan';
+    protected $table = 'thanh_toan';
     protected $primaryKey = 'Ma_thanh_toan';
     // Cho phép ghi hàng loạt dữ liệu thanh toán.
     protected $guarded = [];

@@ -9,7 +9,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class ChiTietDonHang extends Model
 {
     // Model lưu từng dòng sản phẩm trong đơn hàng.
-    protected $table = 'Chi_tiet_don_hang';
+    protected $table = 'chi_tiet_don_hang';
 
     protected $primaryKey = 'Ma_ct_don_hang';
 

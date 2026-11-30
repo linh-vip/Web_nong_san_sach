@@ -8,7 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class PhanBoLoHang extends Model
 {
     // Model ghi nhận việc phân bổ lô hàng cho chi tiết đơn hàng.
-    protected $table = 'Phan_bo_lo_hang';
+    protected $table = 'phan_bo_lo_hang';
     protected $primaryKey = 'Ma_phan_bo';
     // Cho phép ghi hàng loạt dữ liệu phân bổ.
     protected $guarded = [];
