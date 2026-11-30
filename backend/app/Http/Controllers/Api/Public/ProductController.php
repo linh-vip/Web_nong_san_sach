@@ -352,7 +352,13 @@ class ProductController extends Controller
                     && (float) $batch->So_luong_con_lai > 0
                     && (string) $batch->Han_su_dung >= $today
             )
-            ->sortBy('Han_su_dung')
+            ->sort(function ($left, $right): int {
+                $expiryOrder = strcmp((string) $left->Han_su_dung, (string) $right->Han_su_dung);
+
+                return $expiryOrder !== 0
+                    ? $expiryOrder
+                    : ((int) $left->Ma_lo_hang <=> (int) $right->Ma_lo_hang);
+            })
             ->values();
 
         $availableStock = round((float) $fefoBatches->sum(fn($batch) => (float) $batch->So_luong_con_lai), 2);
@@ -361,7 +367,7 @@ class ProductController extends Controller
         $latestHarvest = $fefoBatches->sortByDesc('Ngay_thu_hoach')->first()?->Ngay_thu_hoach;
 
         $traceBatch = $fefoBatches->first(fn($batch) => $batch->maQrTruyXuat !== null)
-            ?? $allBatches->sortByDesc('Ngay_thu_hoach')->first(fn($batch) => $batch->maQrTruyXuat !== null);
+            ?? $fefoBatches->first();
         $traceQrCode = $traceBatch?->maQrTruyXuat?->Chuoi_ma_qr;
 
         // Xác định Flash Sale đang hoạt động gắn vào lô còn hàng
@@ -506,20 +512,44 @@ class ProductController extends Controller
                 'qr_code'      => $batch->maQrTruyXuat?->Chuoi_ma_qr,
             ])->values()->all();
 
-            $traceUrl = null;
-            $traceQrDataUri = null;
-            if ($traceQrCode) {
-                $qrGenerator = app(QrCodeGeneratorService::class);
-                $traceUrl = $qrGenerator->buildTraceUrl($traceQrCode);
-                $traceQrDataUri = $qrGenerator->generateDataUri($traceUrl, 220);
-            }
+            $qrGenerator = app(QrCodeGeneratorService::class);
+            $traceBatches = $fefoBatches
+                ->map(function ($batch) use ($product, $qrGenerator): array {
+                    $plot = $product->loCanhTacs->firstWhere('Ma_lo_canh_tac', $batch->Ma_lo_canh_tac);
+                    $qrCode = $batch->maQrTruyXuat?->Chuoi_ma_qr;
+                    $traceUrl = $qrCode ? $qrGenerator->buildTraceUrl($qrCode) : null;
 
+                    return [
+                        'batch_id'        => (int) $batch->Ma_lo_hang,
+                        'qr_code'         => $qrCode,
+                        'trace_url'       => $traceUrl,
+                        'qr_data_uri'     => $traceUrl ? $qrGenerator->generateDataUri($traceUrl, 220) : null,
+                        'scan_count'      => (int) ($batch->maQrTruyXuat?->So_luot_quet ?? 0),
+                        'plot_name'       => $plot?->Ten_lo,
+                        'season_name'     => $plot?->muaVu?->Ten_mua_vu,
+                        'planting_date'   => $plot?->Ngay_gieo_trong,
+                        'harvest_date'    => $batch->Ngay_thu_hoach,
+                        'expiry_date'     => $batch->Han_su_dung,
+                        'status'          => $batch->Trang_thai,
+                        'cultivation_logs' => $this->formatBatchCultivationLogs(
+                            $plot?->nhatKyCanhTacs ?? collect(),
+                            $batch->Ngay_thu_hoach ? (string) $batch->Ngay_thu_hoach : null
+                        ),
+                    ];
+                })
+                ->values();
+
+            $selectedTraceBatch = $traceBatch
+                ? $traceBatches->firstWhere('batch_id', (int) $traceBatch->Ma_lo_hang)
+                : null;
             $tracePlot = $traceBatch
                 ? $product->loCanhTacs->firstWhere('Ma_lo_canh_tac', $traceBatch->Ma_lo_canh_tac)
-                : ($product->loCanhTacs->first(fn($plot) => $plot->nhatKyCanhTacs->isNotEmpty()) ?? $product->loCanhTacs->first());
+                : null;
 
-            $data['trace_url'] = $traceUrl;
-            $data['trace_qr_data_uri'] = $traceQrDataUri;
+            $data['default_trace_batch_id'] = $traceBatch ? (int) $traceBatch->Ma_lo_hang : null;
+            $data['trace_batches'] = $traceBatches->all();
+            $data['trace_url'] = $selectedTraceBatch['trace_url'] ?? null;
+            $data['trace_qr_data_uri'] = $selectedTraceBatch['qr_data_uri'] ?? null;
             $data['trace_batch'] = $traceBatch ? [
                 'batch_id'      => (int) $traceBatch->Ma_lo_hang,
                 'qr_code'       => $traceQrCode,
@@ -532,37 +562,41 @@ class ProductController extends Controller
                 'status'        => $traceBatch->Trang_thai,
             ] : null;
 
-            $rawLogs = $tracePlot?->nhatKyCanhTacs ?? collect();
-            if ($traceBatch?->Ngay_thu_hoach) {
-                $harvestDate = substr((string) $traceBatch->Ngay_thu_hoach, 0, 10);
-                $rawLogs = $rawLogs->filter(function ($log) use ($harvestDate): bool {
-                    if (! $log->Thoi_gian_thuc_hien) {
-                        return true;
-                    }
-
-                    return $log->Thoi_gian_thuc_hien->toDateString() <= $harvestDate;
-                });
-            }
-
-            $data['cultivation_logs'] = $rawLogs
-                ->sortBy('Thoi_gian_thuc_hien')
-                ->values()
-                ->map(fn($log) => [
-                    'id'             => (int) $log->Ma_nhat_ky,
-                    'activity_type'  => $log->Loai_hoat_dong,
-                    'activity_label' => $this->activityLabel((string) $log->Loai_hoat_dong),
-                    'occurred_at'    => $log->Thoi_gian_thuc_hien?->format('Y-m-d H:i:s'),
-                    'content'        => $log->Noi_dung,
-                    'media'          => $log->tepNhatKys->map(fn($file) => [
-                        'type'        => $file->Loai_tep,
-                        'url'         => $this->resolveImageUrl($file->Duong_dan),
-                        'description' => $file->Mo_ta,
-                    ])->values()->all(),
-                ])
-                ->all();
+            $data['cultivation_logs'] = $selectedTraceBatch['cultivation_logs'] ?? [];
         }
 
         return $data;
+    }
+
+    private function formatBatchCultivationLogs(Collection $logs, ?string $harvestDate): array
+    {
+        if ($harvestDate !== null) {
+            $harvestDate = substr($harvestDate, 0, 10);
+            $logs = $logs->filter(function ($log) use ($harvestDate): bool {
+                if (! $log->Thoi_gian_thuc_hien) {
+                    return true;
+                }
+
+                return $log->Thoi_gian_thuc_hien->toDateString() <= $harvestDate;
+            });
+        }
+
+        return $logs
+            ->sortBy('Thoi_gian_thuc_hien')
+            ->values()
+            ->map(fn($log) => [
+                'id'             => (int) $log->Ma_nhat_ky,
+                'activity_type'  => $log->Loai_hoat_dong,
+                'activity_label' => $this->activityLabel((string) $log->Loai_hoat_dong),
+                'occurred_at'    => $log->Thoi_gian_thuc_hien?->format('Y-m-d H:i:s'),
+                'content'        => $log->Noi_dung,
+                'media'          => $log->tepNhatKys->map(fn($file) => [
+                    'type'        => $file->Loai_tep,
+                    'url'         => $this->resolveImageUrl($file->Duong_dan),
+                    'description' => $file->Mo_ta,
+                ])->values()->all(),
+            ])
+            ->all();
     }
 
     private function activityLabel(string $activityType): string

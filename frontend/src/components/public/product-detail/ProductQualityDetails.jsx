@@ -15,15 +15,24 @@ function formatDate(value) {
   return new Intl.DateTimeFormat("vi-VN").format(date);
 }
 
-export default function ProductQualityDetails({ product }) {
+export default function ProductQualityDetails({ product, onSelectTraceBatch }) {
   const certifications = Array.isArray(product.certifications)
     ? product.certifications
     : [];
+  const traceBatches = Array.isArray(product.trace_batches)
+    ? product.trace_batches
+    : [];
+  const hasDynamicTraceBatches = Array.isArray(product.trace_batches);
+  const traceBatch = product.trace_batch || null;
   const cultivationLogs = Array.isArray(product.cultivation_logs)
     ? product.cultivation_logs
     : [];
-  const qrCode = product.trace_qr_code || product.trace_batch?.qr_code || "";
-  const traceBatch = product.trace_batch || null;
+  const qrCode = hasDynamicTraceBatches
+    ? traceBatch?.qr_code || ""
+    : product.trace_qr_code || traceBatch?.qr_code || "";
+  const qrDataUri = hasDynamicTraceBatches
+    ? traceBatch?.qr_data_uri || ""
+    : product.trace_qr_data_uri || "";
   const tracePath = qrCode ? `/trace/${encodeURIComponent(qrCode)}` : "";
 
   return (
@@ -45,12 +54,31 @@ export default function ProductQualityDetails({ product }) {
             )}
           </div>
 
+          {traceBatches.length > 1 && (
+            <label className="mt-4 flex flex-wrap items-center gap-2 text-xs font-semibold text-[#41493e]">
+              <span>Chọn lô theo thứ tự FEFO</span>
+              <select
+                value={traceBatch ? String(traceBatch.batch_id) : ""}
+                onChange={(event) => onSelectTraceBatch?.(Number(event.target.value))}
+                className="min-h-9 rounded-lg border border-emerald-200 bg-white px-3 py-1.5 text-xs font-semibold text-[#191c1b]"
+                aria-label="Chọn lô hàng để xem mã QR và nhật ký canh tác"
+              >
+                {traceBatches.map((batch) => (
+                  <option key={batch.batch_id} value={batch.batch_id}>
+                    Lô #{batch.batch_id} · HSD {formatDate(batch.expiry_date)}
+                    {batch.qr_code ? "" : " · Chưa có QR"}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
+
           {qrCode ? (
             <div className="mt-4 flex flex-col gap-5 sm:flex-row sm:items-center">
               <div className="mx-auto flex h-44 w-44 shrink-0 items-center justify-center rounded-2xl border-2 border-emerald-200 bg-white p-2.5 shadow-2xs sm:mx-0">
-                {product.trace_qr_data_uri ? (
+                {qrDataUri ? (
                   <img
-                    src={product.trace_qr_data_uri}
+                    src={qrDataUri}
                     alt={`Mã QR truy xuất nguồn gốc ${qrCode}`}
                     className="h-full w-full object-contain"
                   />
@@ -116,7 +144,9 @@ export default function ProductQualityDetails({ product }) {
             </div>
           ) : (
             <p className="mt-4 rounded-2xl bg-[#f8faf8] p-4 text-sm text-[#5a6357]">
-              Sản phẩm hiện chưa gắn mã QR truy xuất cho lô hàng mở bán.
+              {traceBatch
+                ? "Lô hàng này chưa được cấp mã QR truy xuất."
+                : "Sản phẩm hiện chưa có lô hàng còn hạn để truy xuất."}
             </p>
           )}
         </section>

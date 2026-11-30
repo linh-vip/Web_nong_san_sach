@@ -33,6 +33,7 @@ export default function ProductDetailPage() {
   const [reloadTick, setReloadTick] = useState(0);
   const [packages, setPackages] = useState([]);
   const [packageErrorMessage, setPackageErrorMessage] = useState("");
+  const [selectedTraceBatchId, setSelectedTraceBatchId] = useState(null);
   const validProductId = /^\d+$/.test(productId || "");
   const requestKey = `${productId}:${reloadTick}`;
   const isInternalStaff = Boolean(
@@ -91,6 +92,10 @@ export default function ProductDetailPage() {
     };
   }, [productId, reloadTick, requestKey, validProductId]);
 
+  useEffect(() => {
+    setSelectedTraceBatchId(null);
+  }, [requestKey]);
+
   const currentResult =
     requestResult?.requestKey === requestKey ? requestResult : null;
 
@@ -129,6 +134,28 @@ export default function ProductDetailPage() {
       (packageItem) => String(packageItem.product_id) === String(detail.id)
     )
   );
+  const traceBatches = Array.isArray(detail.trace_batches)
+    ? detail.trace_batches
+    : null;
+  const selectedTraceBatch = traceBatches
+    ? traceBatches.find(
+        (batch) => String(batch.batch_id) === String(selectedTraceBatchId)
+      ) ||
+      traceBatches.find(
+        (batch) => Number(batch.batch_id) === Number(detail.default_trace_batch_id)
+      ) ||
+      traceBatches[0] ||
+      null
+    : null;
+  const traceDetail = traceBatches
+    ? {
+        ...detail,
+        trace_qr_code: selectedTraceBatch?.qr_code || null,
+        trace_qr_data_uri: selectedTraceBatch?.qr_data_uri || null,
+        trace_batch: selectedTraceBatch,
+        cultivation_logs: selectedTraceBatch?.cultivation_logs || [],
+      }
+    : detail;
 
   return (
     <div className="pb-12">
@@ -160,7 +187,7 @@ export default function ProductDetailPage() {
         </nav>
 
         <div className="mt-6 grid items-start gap-7 lg:grid-cols-2 lg:gap-12">
-          <ProductDetailGallery product={detail} />
+          <ProductDetailGallery product={traceDetail} />
           <div className="space-y-5">
             <div>
               {detail.category && (
@@ -181,17 +208,17 @@ export default function ProductDetailPage() {
                   {detail.farm.address ? ` · ${detail.farm.address}` : ""}
                 </p>
               )}
-              {detail.trace_qr_code && (
+              {traceDetail.trace_qr_code && (
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   <a
                     href="#product-traceability-section"
                     className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 px-3 py-1 text-xs font-bold text-[#00450d] hover:bg-emerald-100"
                   >
                     <QrCode className="h-3.5 w-3.5 text-[#006e1c]" />
-                    <span>Mã lô QR: {detail.trace_qr_code}</span>
+                    <span>Mã lô QR: {traceDetail.trace_qr_code}</span>
                   </a>
                   <Link
-                    to={`/trace/${encodeURIComponent(detail.trace_qr_code)}`}
+                    to={`/trace/${encodeURIComponent(traceDetail.trace_qr_code)}`}
                     className="text-xs font-bold text-[#006e1c] underline underline-offset-2 hover:text-[#00450d]"
                   >
                     Kiểm tra trang truy xuất →
@@ -209,7 +236,10 @@ export default function ProductDetailPage() {
           </div>
         </div>
 
-        <ProductQualityDetails product={detail} />
+        <ProductQualityDetails
+          product={traceDetail}
+          onSelectTraceBatch={setSelectedTraceBatchId}
+        />
 
         <section className="mt-5 rounded-3xl border border-emerald-200 bg-emerald-50 p-5 sm:p-6">
           <h2 className="text-lg font-extrabold text-emerald-950">

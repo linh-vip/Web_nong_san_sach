@@ -56,7 +56,7 @@ class SubscriptionPackageController extends Controller
                 'Gia_goi'            => (float) $validated['Gia_goi'],
                 'Ky_han_thang'       => (int) $validated['Ky_han_thang'],
                 'Khoi_luong_moi_lan' => (float) $validated['Khoi_luong_moi_lan'],
-                'Trang_thai'         => $validated['Trang_thai'] ?? 'Dang_mo',
+                'Trang_thai'         => $this->databaseStatus($validated['Trang_thai'] ?? 'Dang_mo'),
             ]);
 
             foreach ($validated['items'] as $item) {
@@ -103,7 +103,7 @@ class SubscriptionPackageController extends Controller
                 'Gia_goi'            => (float) $validated['Gia_goi'],
                 'Ky_han_thang'       => (int) $validated['Ky_han_thang'],
                 'Khoi_luong_moi_lan' => (float) $validated['Khoi_luong_moi_lan'],
-                'Trang_thai'         => $validated['Trang_thai'] ?? $package->Trang_thai,
+                'Trang_thai'         => $this->databaseStatus($validated['Trang_thai'] ?? $package->Trang_thai),
             ]);
 
             ChiTietGoi::query()->where('Ma_goi', $package->Ma_goi)->delete();
@@ -143,10 +143,10 @@ class SubscriptionPackageController extends Controller
         }
 
         $validated = $request->validate([
-            'Trang_thai' => ['required', 'string', Rule::in(['Dang_mo', 'Tam_dung'])],
+            'Trang_thai' => ['required', 'string', Rule::in(['Dang_mo', 'Tam_dung', 'Tam_ngung'])],
         ]);
 
-        $package->update(['Trang_thai' => $validated['Trang_thai']]);
+        $package->update(['Trang_thai' => $this->databaseStatus($validated['Trang_thai'])]);
         $package->load(['chiTiets.sanPham'])->loadCount('dangKyGois as registrations_count');
 
         $this->clearPublicSubscriptionCache();
@@ -207,7 +207,7 @@ class SubscriptionPackageController extends Controller
             'Gia_goi'              => ['required', 'numeric', 'min:1000', 'max:50000000'],
             'Ky_han_thang'         => ['required', 'integer', 'min:1', 'max:24'],
             'Khoi_luong_moi_lan'   => ['required', 'numeric', 'min:0.1', 'max:200'],
-            'Trang_thai'           => ['nullable', 'string', Rule::in(['Dang_mo', 'Tam_dung'])],
+            'Trang_thai'           => ['nullable', 'string', Rule::in(['Dang_mo', 'Tam_dung', 'Tam_ngung'])],
             'items'                => ['required', 'array', 'min:1'],
             'items.*.Ma_san_pham'  => ['required', 'integer', 'distinct', 'exists:san_pham,Ma_san_pham'],
             'items.*.So_luong'     => ['required', 'numeric', 'min:0.1', 'max:100'],
@@ -244,7 +244,7 @@ class SubscriptionPackageController extends Controller
             'price'               => (float) $pkg->Gia_goi,
             'duration_months'     => (int) $pkg->Ky_han_thang,
             'weight_per_delivery' => (float) $pkg->Khoi_luong_moi_lan,
-            'status'              => $pkg->Trang_thai,
+            'status'              => $pkg->Trang_thai === 'Tam_ngung' ? 'Tam_dung' : $pkg->Trang_thai,
             'status_label'        => $pkg->Trang_thai === 'Dang_mo' ? 'Đang mở bán' : 'Tạm dừng',
             'registrations_count' => (int) ($pkg->registrations_count ?? 0),
             'items'               => $items,
@@ -255,5 +255,10 @@ class SubscriptionPackageController extends Controller
     {
         Cache::forget('public_subscription_packages_v1');
         Cache::forget('public_subscription_packages_v2');
+    }
+
+    private function databaseStatus(string $status): string
+    {
+        return $status === 'Tam_dung' ? 'Tam_ngung' : $status;
     }
 }
