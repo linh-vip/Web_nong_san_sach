@@ -2,6 +2,10 @@
     RewriteEngine On
     RewriteRule ^\.env - [F,L]
 
+    # Giữ lại header Authorization: Bearer cho Laravel Sanctum
+    RewriteCond %{HTTP:Authorization} .
+    RewriteRule .* - [E=HTTP_AUTHORIZATION:%{HTTP:Authorization}]
+
     # Đưa toàn bộ request /api/... vào Laravel
     RewriteRule ^api/(.*)$ public/index.php [L,QSA]
 
