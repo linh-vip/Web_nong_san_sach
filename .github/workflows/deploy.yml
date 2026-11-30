@@ -35,8 +35,10 @@ jobs:
         working-directory: ./backend
         run: composer install --no-dev --optimize-autoloader --no-interaction
 
-      - name: 6. Gộp bản build Frontend vào public của Laravel & tạo file .env
+
+      - name: 6. Gộp bản build Frontend vào Laravel & tạo file .env
         run: |
+          cp -r frontend/dist/* backend/
           cp -r frontend/dist/* backend/public/
           echo "${{ secrets.ENV_FILE }}" > backend/.env
           rm -rf backend/bootstrap/cache/*.php
