@@ -1,5 +1,15 @@
 <IfModule mod_rewrite.c>
     RewriteEngine On
     RewriteRule ^\.env - [F,L]
-    RewriteRule ^(.*)$ public/$1 [L]
+
+    # Đưa toàn bộ request /api/... vào Laravel
+    RewriteRule ^api/(.*)$ public/index.php [L,QSA]
+
+    # Nếu file hoặc thư mục có thật ở gốc htdocs thì tải trực tiếp
+    RewriteCond %{REQUEST_FILENAME} -f [OR]
+    RewriteCond %{REQUEST_FILENAME} -d
+    RewriteRule ^ - [L]
+
+    # Các đường dẫn trang con của React trả về index.html
+    RewriteRule ^ index.html [L]
 </IfModule>
