@@ -12,7 +12,6 @@ import {
   PauseCircle,
   ShieldCheck,
   Sparkles,
-  Sprout,
 } from "lucide-react";
 import { useAuth } from "../../context/useAuth";
 import { customerApi } from "../../services/customerApi";
@@ -20,6 +19,8 @@ import { storefrontApi } from "../../services/storefrontApi";
 import SubscriptionPendingPayment from "../../components/customer/SubscriptionPendingPayment";
 import SubscriptionScheduleForm from "../../components/customer/SubscriptionScheduleForm";
 import { confirmGlobalDialog, showGlobalToast } from "../../components/GlobalToast";
+
+const SUBSCRIPTION_REGISTRATION_ENABLED = false;
 
 function localDateString() {
   const now = new Date();
@@ -207,7 +208,7 @@ export default function SubscriptionRegisterPage() {
   // Hàm kiểm tra trạng thái đăng ký gói (dùng cho cả polling tự động 5s và nút bấm thủ công)
   const verifySubscriptionPaymentStatus = useCallback(
     async (silent = false) => {
-      if (!subscriptionId || isInternalPreview) return;
+      if (!subscriptionId || isInternalPreview || !SUBSCRIPTION_REGISTRATION_ENABLED) return;
 
       if (!silent) {
         setErrorMessage("");
@@ -264,7 +265,7 @@ export default function SubscriptionRegisterPage() {
 
   // Kiểm tra ngay khi có subscriptionId và tự động polling mỗi 5 giây
   useEffect(() => {
-    if (!subscriptionId || isInternalPreview) return undefined;
+    if (!subscriptionId || isInternalPreview || !SUBSCRIPTION_REGISTRATION_ENABLED) return undefined;
 
     verifySubscriptionPaymentStatus(true);
     const interval = window.setInterval(() => {
@@ -275,6 +276,13 @@ export default function SubscriptionRegisterPage() {
   }, [subscriptionId, isInternalPreview, verifySubscriptionPaymentStatus]);
 
   const startPayment = async (id) => {
+    if (!SUBSCRIPTION_REGISTRATION_ENABLED) {
+      showGlobalToast(
+        "Đây là website demo nên hiện chưa hỗ trợ thanh toán ApiPay.",
+        "info"
+      );
+      return;
+    }
     if (isInternalPreview) {
       showGlobalToast("Tài khoản Quản trị viên chỉ được xem trước, không thể thanh toán.", "warning");
       return;
@@ -334,6 +342,13 @@ export default function SubscriptionRegisterPage() {
   // Tạo đăng ký bằng khóa idempotency để tránh nhân đôi gói khi người dùng bấm nhiều lần.
   const handleSubmit = async (event) => {
     event.preventDefault();
+    if (!SUBSCRIPTION_REGISTRATION_ENABLED) {
+      showGlobalToast(
+        "Đây là website demo nên hiện chưa hỗ trợ thanh toán ApiPay.",
+        "info"
+      );
+      return;
+    }
     if (isInternalPreview) {
       showGlobalToast("Chế độ xem trước Admin: không cho phép đăng ký và thanh toán.", "warning");
       return;
@@ -442,7 +457,11 @@ export default function SubscriptionRegisterPage() {
   };
 
   const currentStep =
-    !isInternalPreview && subscriptionId ? 3 : packageId && deliveryDays.length > 0 ? 2 : 1;
+    SUBSCRIPTION_REGISTRATION_ENABLED && !isInternalPreview && subscriptionId
+      ? 3
+      : packageId && deliveryDays.length > 0
+        ? 2
+        : 1;
 
   if (loading) {
     return (
@@ -564,7 +583,7 @@ export default function SubscriptionRegisterPage() {
       )}
 
       {/* ================= NỘI DUNG CHÍNH ================= */}
-      {!isInternalPreview && subscriptionId ? (
+      {SUBSCRIPTION_REGISTRATION_ENABLED && !isInternalPreview && subscriptionId ? (
         <SubscriptionPendingPayment
           subscriptionId={subscriptionId}
           payment={payment}
@@ -602,7 +621,6 @@ export default function SubscriptionRegisterPage() {
           onWindowChange={changeWindow}
           onSubmit={handleSubmit}
           isSubmitting={isSubmitting}
-          apiPayReady={apiPayReady}
           isPreviewOnly={isInternalPreview}
         />
       )}

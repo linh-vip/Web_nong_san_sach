@@ -63,52 +63,23 @@ class CustomerSubscriptionTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_customer_can_create_an_idempotent_subscription_with_weekly_delivery_days(): void
+    public function test_customer_subscription_registration_is_temporarily_disabled(): void
     {
         $customer = NguoiDung::query()->findOrFail(5);
-        $payload = $this->validPayload();
-
         $response = $this->actingAs($customer, 'sanctum')
-            ->postJson('/api/customer/subscriptions', $payload)
-            ->assertCreated()
-            ->assertJsonPath('data.status', 'Cho_thanh_toan');
+            ->postJson('/api/customer/subscriptions', $this->validPayload())
+            ->assertForbidden()
+            ->assertJsonPath('error_code', 'FORBIDDEN');
 
-        $subscriptionId = $response->json('data.subscription_id');
-        $durationMonths = (int) DB::table('goi_dinh_ky')
-            ->where('Ma_goi', $payload['package_id'])
-            ->value('Ky_han_thang');
-        $expectedEndDate = CarbonImmutable::createFromFormat('!Y-m-d', $payload['start_date'])
-            ->addMonthsNoOverflow($durationMonths)
-            ->subDay()
-            ->toDateString();
-
-        $this->assertSame($expectedEndDate, $response->json('data.end_date'));
-        $this->assertDatabaseHas('dang_ky_goi', [
-            'Ma_dang_ky' => $subscriptionId,
-            'Ma_nguoi_dung' => 5,
-            'Ma_goi' => $payload['package_id'],
-            'Ma_dia_chi' => $payload['address_id'],
-            'Trang_thai' => 'Cho_thanh_toan',
-        ]);
-        $this->assertDatabaseCount('lich_giao_dinh_ky', 4);
-
-        $retry = $this->actingAs($customer, 'sanctum')
-            ->postJson('/api/customer/subscriptions', $payload)
-            ->assertCreated()
-            ->assertJsonPath('data.subscription_id', $subscriptionId);
-
-        $this->assertSame($subscriptionId, $retry->json('data.subscription_id'));
-        $this->assertDatabaseCount('dang_ky_goi', 2); // One seeded registration plus this new registration.
-        $this->assertDatabaseCount('lich_giao_dinh_ky', 4); // A retry must not duplicate either weekly delivery day.
-
-        $changedPayload = $payload;
-        $changedPayload['delivery_days'][0]['delivery_window'] = '15:00 - 17:00';
-        $this->actingAs($customer, 'sanctum')
-            ->postJson('/api/customer/subscriptions', $changedPayload)
-            ->assertStatus(409);
+        $this->assertDatabaseCount('dang_ky_goi', 1);
+        $this->assertDatabaseCount('lich_giao_dinh_ky', 2);
+        Http::assertNotSent(fn (ClientRequest $request): bool => str_contains(
+            $request->url(),
+            'app.apipay.vn'
+        ));
     }
 
-    public function test_customer_cannot_register_with_another_users_address_or_invalid_schedule(): void
+    public function test_disabled_subscription_registration_keeps_payload_validation(): void
     {
         $customer = NguoiDung::query()->findOrFail(5);
 
@@ -116,7 +87,7 @@ class CustomerSubscriptionTest extends TestCase
         $foreignAddressPayload['address_id'] = 3;
         $this->actingAs($customer, 'sanctum')
             ->postJson('/api/customer/subscriptions', $foreignAddressPayload)
-            ->assertNotFound();
+            ->assertForbidden();
 
         $invalidSchedulePayload = $this->validPayload();
         $invalidSchedulePayload['delivery_days'][1]['weekday'] = $invalidSchedulePayload['delivery_days'][0]['weekday'];
@@ -129,7 +100,7 @@ class CustomerSubscriptionTest extends TestCase
         $this->assertDatabaseCount('lich_giao_dinh_ky', 2);
     }
 
-    public function test_customer_can_enter_a_new_delivery_address_and_retry_without_creating_duplicates(): void
+    public function test_new_delivery_address_is_not_created_while_subscription_registration_is_disabled(): void
     {
         $customer = NguoiDung::query()->findOrFail(5);
         $payload = $this->validPayload();
@@ -149,39 +120,19 @@ class CustomerSubscriptionTest extends TestCase
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['shipping_address.district']);
 
-        $created = $this->actingAs($customer, 'sanctum')
-            ->postJson('/api/customer/subscriptions', $payload)
-            ->assertCreated();
-        $subscriptionId = $created->json('data.subscription_id');
-        $addressId = DB::table('dang_ky_goi')
-            ->where('Ma_dang_ky', $subscriptionId)
-            ->value('Ma_dia_chi');
-
-        $this->assertDatabaseHas('dia_chi_giao_hang', [
-            'Ma_dia_chi' => $addressId,
-            'Ma_nguoi_dung' => 5,
-            'Ten_nguoi_nhan' => 'Nguyễn Minh An',
-            'So_dien_thoai_nguoi_nhan' => '0912345678',
-            'Dia_chi_chi_tiet' => '12 Nguyễn Trãi',
-            'Phuong_xa' => 'Phường Bến Thành',
-            'Quan_huyen' => '',
-            'Tinh_thanh' => 'Thành phố Hồ Chí Minh',
-            'Vi_do' => 10.8231,
-            'Kinh_do' => 106.6297,
-        ]);
-        $this->assertDatabaseCount('dia_chi_giao_hang', 4);
-
         $this->actingAs($customer, 'sanctum')
             ->postJson('/api/customer/subscriptions', $payload)
-            ->assertCreated()
-            ->assertJsonPath('data.subscription_id', $subscriptionId);
+            ->assertForbidden();
 
-        $this->assertDatabaseCount('dia_chi_giao_hang', 4);
-        $this->assertDatabaseCount('dang_ky_goi', 2);
-        Http::assertSentCount(1);
+        $this->assertDatabaseCount('dia_chi_giao_hang', 3);
+        $this->assertDatabaseCount('dang_ky_goi', 1);
+        Http::assertNotSent(fn (ClientRequest $request): bool => str_contains(
+            $request->url(),
+            'rsapi.goong.io'
+        ));
     }
 
-    public function test_new_address_is_rejected_when_goong_geocoding_is_not_configured(): void
+    public function test_new_address_registration_is_disabled_before_geocoding(): void
     {
         config(['services.goong.api_key' => '']);
         $customer = NguoiDung::query()->findOrFail(5);
@@ -197,57 +148,50 @@ class CustomerSubscriptionTest extends TestCase
 
         $this->actingAs($customer, 'sanctum')
             ->postJson('/api/customer/subscriptions', $payload)
-            ->assertUnprocessable()
-            ->assertJsonPath('message', 'Không thể xác định tọa độ địa chỉ. Vui lòng kiểm tra địa chỉ hoặc liên hệ quản trị viên.');
+            ->assertForbidden();
 
         $this->assertDatabaseCount('dia_chi_giao_hang', 3);
         $this->assertDatabaseCount('dang_ky_goi', 1);
+        Http::assertNotSent(fn (ClientRequest $request): bool => str_contains(
+            $request->url(),
+            'rsapi.goong.io'
+        ));
     }
 
-    public function test_subscription_payment_is_created_for_owner_and_webhook_activates_it_once(): void
+    public function test_subscription_checkout_is_disabled_for_existing_registrations(): void
     {
         $customer = NguoiDung::query()->findOrFail(5);
-        $registrationResponse = $this->actingAs($customer, 'sanctum')
-            ->postJson('/api/customer/subscriptions', $this->validPayload())
-            ->assertCreated();
-        $subscriptionId = $registrationResponse->json('data.subscription_id');
-
+        $paymentCount = DB::table('thanh_toan')->where('Ma_dang_ky_goi', 1)->count();
         $this->actingAs($customer, 'sanctum')
-            ->postJson("/api/customer/subscriptions/{$subscriptionId}/checkout", [
-                'bank_public_id' => 'attacker-controlled-bank',
-            ])
-            ->assertCreated()
-            ->assertJsonPath('data.pay_url', 'https://pay.apipay.vn/subscription-test')
-            ->assertJsonPath('data.qr_url', 'https://app.apipay.vn/qr/subscription-test');
+            ->postJson('/api/customer/subscriptions/1/checkout')
+            ->assertForbidden()
+            ->assertJsonPath('error_code', 'FORBIDDEN');
 
-        Http::assertSent(fn (ClientRequest $request): bool => $request->method() === 'POST'
-            && str_ends_with($request->url(), '/payment-requests')
-            && $request['bankPublicId'] === 'test-bank'
+        $this->assertSame(
+            $paymentCount,
+            DB::table('thanh_toan')->where('Ma_dang_ky_goi', 1)->count()
+        );
+        Http::assertNotSent(fn (ClientRequest $request): bool => str_contains(
+            $request->url(),
+            'app.apipay.vn'
+        ));
+    }
+
+    public function test_existing_subscription_payment_webhook_still_activates_registration_once(): void
+    {
+        $payment = $this->preparePendingSubscriptionPayment();
+        $webhookBody = $this->webhookBody(
+            $payment->Noi_dung_thanh_toan,
+            (string) $payment->So_tien,
+            'subscription-transaction-1'
         );
 
-        $payment = DB::table('thanh_toan')
-            ->where('Ma_dang_ky_goi', $subscriptionId)
-            ->first();
-        $packagePrice = (int) DB::table('goi_dinh_ky')
-            ->where('Ma_goi', $registrationResponse->json('data.package_id'))
-            ->value('Gia_goi');
-        $this->assertSame($packagePrice, (int) $payment->So_tien);
-
-        $otherCustomer = NguoiDung::query()->findOrFail(6);
-        $this->actingAs($otherCustomer, 'sanctum')
-            ->postJson("/api/customer/subscriptions/{$subscriptionId}/checkout")
-            ->assertNotFound();
-        $this->actingAs($otherCustomer, 'sanctum')
-            ->getJson("/api/customer/subscriptions/{$subscriptionId}")
-            ->assertNotFound();
-
-        $webhookBody = $this->webhookBody($payment->Noi_dung_thanh_toan, (string) $packagePrice, 'subscription-transaction-1');
         $this->postWebhook($webhookBody)
             ->assertOk()
             ->assertJsonPath('matched', true);
 
         $this->assertDatabaseHas('dang_ky_goi', [
-            'Ma_dang_ky' => $subscriptionId,
+            'Ma_dang_ky' => 1,
             'Trang_thai' => 'Dang_hoat_dong',
         ]);
         $this->assertDatabaseHas('thanh_toan', [
@@ -267,25 +211,14 @@ class CustomerSubscriptionTest extends TestCase
 
     public function test_webhook_with_wrong_amount_does_not_activate_subscription(): void
     {
-        $customer = NguoiDung::query()->findOrFail(5);
-        $registrationResponse = $this->actingAs($customer, 'sanctum')
-            ->postJson('/api/customer/subscriptions', $this->validPayload())
-            ->assertCreated();
-        $subscriptionId = $registrationResponse->json('data.subscription_id');
-        $this->actingAs($customer, 'sanctum')
-            ->postJson("/api/customer/subscriptions/{$subscriptionId}/checkout")
-            ->assertCreated();
-
-        $payment = DB::table('thanh_toan')
-            ->where('Ma_dang_ky_goi', $subscriptionId)
-            ->first();
+        $payment = $this->preparePendingSubscriptionPayment();
         $body = $this->webhookBody($payment->Noi_dung_thanh_toan, (string) ((int) $payment->So_tien + 1), 'wrong-amount-transaction');
 
         $this->postWebhook($body)
             ->assertOk()
             ->assertJsonPath('matched', false);
         $this->assertDatabaseHas('dang_ky_goi', [
-            'Ma_dang_ky' => $subscriptionId,
+            'Ma_dang_ky' => 1,
             'Trang_thai' => 'Cho_thanh_toan',
         ]);
         $this->assertDatabaseHas('thanh_toan', [
@@ -302,48 +235,42 @@ class CustomerSubscriptionTest extends TestCase
         $this->getJson('/api/customer/subscriptions/1')->assertUnauthorized();
     }
 
-    public function test_payment_options_report_when_apipay_configuration_is_incomplete(): void
+    public function test_payment_options_report_that_apipay_is_disabled(): void
     {
         $customer = NguoiDung::query()->findOrFail(5);
 
         $this->actingAs($customer, 'sanctum')
             ->getJson('/api/customer/checkout/options')
             ->assertOk()
-            ->assertJsonPath('data.bank_configured', true)
-            ->assertJsonPath('data.payment_configured', true)
-            ->assertJsonPath('data.webhook_configured', true)
-            ->assertJsonPath('data.ready', true);
+            ->assertJsonPath('data.enabled', false)
+            ->assertJsonPath('data.ready', false);
 
         config(['services.apipay.bank_public_id' => '']);
 
         $this->actingAs($customer, 'sanctum')
             ->getJson('/api/customer/checkout/options')
             ->assertOk()
-            ->assertJsonPath('data.bank_configured', false)
+            ->assertJsonPath('data.enabled', false)
             ->assertJsonPath('data.ready', false);
     }
 
-    public function test_subscription_checkout_is_blocked_when_webhook_is_not_configured(): void
+    public function test_subscription_checkout_is_disabled_regardless_of_apipay_configuration(): void
     {
         $customer = NguoiDung::query()->findOrFail(5);
-        $registration = $this->actingAs($customer, 'sanctum')
-            ->postJson('/api/customer/subscriptions', $this->validPayload())
-            ->assertCreated();
-        $subscriptionId = $registration->json('data.subscription_id');
-
+        $paymentCount = DB::table('thanh_toan')->where('Ma_dang_ky_goi', 1)->count();
         config([
             'services.apipay.webhook_secret' => '',
             'services.apipay.webhook_url' => '',
         ]);
 
         $this->actingAs($customer, 'sanctum')
-            ->postJson("/api/customer/subscriptions/{$subscriptionId}/checkout")
-            ->assertUnprocessable()
-            ->assertJsonValidationErrors(['subscription_id']);
+            ->postJson('/api/customer/subscriptions/1/checkout')
+            ->assertForbidden();
 
-        $this->assertDatabaseMissing('thanh_toan', [
-            'Ma_dang_ky_goi' => $subscriptionId,
-        ]);
+        $this->assertSame(
+            $paymentCount,
+            DB::table('thanh_toan')->where('Ma_dang_ky_goi', 1)->count()
+        );
     }
 
     public function test_recurring_order_command_runs_only_for_active_subscription_schedules(): void
@@ -536,6 +463,26 @@ class CustomerSubscriptionTest extends TestCase
                     ->where('Ma_san_pham', $productId);
             })
             ->update(['Han_su_dung' => $expiryDate]);
+    }
+
+    private function preparePendingSubscriptionPayment(): object
+    {
+        DB::table('dang_ky_goi')
+            ->where('Ma_dang_ky', 1)
+            ->update(['Trang_thai' => 'Cho_thanh_toan']);
+
+        $amount = (int) DB::table('goi_dinh_ky')
+            ->where('Ma_goi', 1)
+            ->value('Gia_goi');
+        $paymentId = DB::table('thanh_toan')->insertGetId([
+            'Ma_dang_ky_goi' => 1,
+            'Phuong_thuc' => 'ApiPay',
+            'So_tien' => $amount,
+            'Trang_thai' => 'Khoi_tao',
+            'Noi_dung_thanh_toan' => 'DK1X' . Str::upper(Str::random(8)),
+        ], 'Ma_thanh_toan');
+
+        return DB::table('thanh_toan')->where('Ma_thanh_toan', $paymentId)->first();
     }
 
     private function validPayload(): array

@@ -19,7 +19,6 @@ export default function CheckoutSummaryCard({
   onTogglePoints,
   onChangePointsInput,
   paymentMethod,
-  apiPayReady,
   selectedAddressId,
   quoteLoading,
   submitting,
@@ -135,22 +134,13 @@ export default function CheckoutSummaryCard({
           khi tạo đơn thành công.
         </p>
 
-        {paymentMethod === "ApiPay" && !apiPayReady && (
-          <p className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900">
-            Cổng ApiPay chưa sẵn sàng, vui lòng chọn phương thức COD hoặc liên hệ quản trị viên.
-          </p>
-        )}
-
         <button
           type="button"
-          disabled={
-            submitting ||
-            quoteLoading ||
-            !selectedAddressId ||
-            (paymentMethod === "ApiPay" && !apiPayReady)
-          }
+          disabled={submitting || quoteLoading || !selectedAddressId}
           onClick={onPlaceOrder}
-          className="w-full min-h-12 px-5 py-3.5 rounded-2xl bg-[#00450d] hover:bg-[#006e1c] text-white text-sm font-extrabold shadow-sm transition-all flex items-center justify-center gap-2 disabled:bg-slate-300 disabled:cursor-not-allowed cursor-pointer"
+          className={`w-full min-h-12 px-5 py-3.5 rounded-2xl bg-[#00450d] hover:bg-[#006e1c] text-white text-sm font-extrabold shadow-sm transition-all flex items-center justify-center gap-2 disabled:bg-slate-300 disabled:cursor-not-allowed cursor-pointer ${
+            paymentMethod === "ApiPay" ? "opacity-60" : ""
+          }`}
         >
           {submitting ? (
             <>
@@ -160,7 +150,7 @@ export default function CheckoutSummaryCard({
           ) : (
             <span>
               {paymentMethod === "ApiPay"
-                ? "Đặt hàng & thanh toán"
+                ? "Đặt hàng & thanh toán ApiPay"
                 : "Xác nhận đặt hàng (COD)"}
             </span>
           )}

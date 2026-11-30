@@ -6,6 +6,7 @@
 
 namespace App\Services\Order;
 
+use App\Exceptions\GoongRequestLimitExceededException;
 use App\Models\ChiTietDonHang;
 use App\Models\ChiTietFlashSale;
 use App\Models\DiaChiGiaoHang;
@@ -49,7 +50,7 @@ class OrderCreationService
             ->where('Ma_dia_chi', (int) $validated['address_id'])
             ->where('Ma_nguoi_dung', $userId)
             ->firstOrFail();
-        $this->refreshLegacyDefaultCoordinates($address);
+        $this->refreshLegacyDefaultCoordinates($address, $userId);
 
         $cart = GioHang::query()
             ->where('Ma_nguoi_dung', $userId)
@@ -64,7 +65,9 @@ class OrderCreationService
 
         try {
             // Ước tính khoảng cách và phí trước khi mở transaction ghi đơn.
-            $delivery = $this->shipping->estimate($address);
+            $delivery = $this->shipping->estimate($address, $userId);
+        } catch (GoongRequestLimitExceededException $exception) {
+            throw $exception;
         } catch (ConnectionException|RuntimeException $exception) {
             throw new ShippingEstimationException(
                 'Retail checkout could not estimate shipping.',
@@ -72,7 +75,7 @@ class OrderCreationService
                 $exception
             );
         }
-        $paymentMethod = $validated['payment_method'] ?? 'ApiPay';
+        $paymentMethod = $validated['payment_method'] ?? 'COD';
         $requestedPoints = (int) ($validated['points_to_use'] ?? 0);
 
         $order = DB::transaction(function () use (
@@ -100,12 +103,12 @@ class OrderCreationService
 
             $subtotal = round((float) collect($items)->sum('line_total'), 2);
             $redemption = $this->rewards->calculateRedemption($requestedPoints, $availablePoints, $subtotal);
-            // Tổng tiền phải nằm trong giới hạn thanh toán trực tuyến.
+            // Giữ tổng tiền trong giới hạn hợp lệ khi tạo đơn.
             $total = (int) round($subtotal - $redemption['points_discount'] + $delivery['shipping_fee']);
 
             if ($total < 1 || $total > 300_000_000) {
                 throw ValidationException::withMessages([
-                    'cart' => 'Tổng tiền đơn hàng không hợp lệ để thanh toán trực tuyến.',
+                    'cart' => 'Tổng tiền đơn hàng không hợp lệ.',
                 ]);
             }
 
@@ -210,7 +213,7 @@ class OrderCreationService
         return $items;
     }
 
-    private function refreshLegacyDefaultCoordinates(DiaChiGiaoHang $address): void
+    private function refreshLegacyDefaultCoordinates(DiaChiGiaoHang $address, int $customerId): void
     {
         if (
             abs((float) $address->Vi_do - self::LEGACY_DEFAULT_LATITUDE) > 0.0000001
@@ -224,7 +227,9 @@ class OrderCreationService
                 $address->Dia_chi_chi_tiet,
                 $address->Phuong_xa,
                 $address->Tinh_thanh,
-            ]));
+            ]), $customerId);
+        } catch (GoongRequestLimitExceededException $exception) {
+            throw $exception;
         } catch (ConnectionException|RuntimeException $exception) {
             Log::warning('Goong could not geocode a customer delivery address.', [
                 'exception' => $exception::class,

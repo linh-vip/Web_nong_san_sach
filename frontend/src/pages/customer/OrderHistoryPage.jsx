@@ -31,7 +31,6 @@ const navigate = useNavigate();
   const [expandedOrderId, setExpandedOrderId] = useState(null);
   const [orderDetails, setOrderDetails] = useState({});
   const [changingSubscriptionId, setChangingSubscriptionId] = useState(null);
-  const [continuingPaymentOrderId, setContinuingPaymentOrderId] = useState(null);
   const [claimOrder, setClaimOrder] = useState(null);
   const [loadError, setLoadError] = useState("");
   
@@ -160,42 +159,6 @@ const navigate = useNavigate();
       });
     } catch (error) {
       notifyApiErrorToast(error, "Không thể hủy đơn hàng.");
-    }
-  };
-
-  const continueOrderPayment = async (order) => {
-    if (continuingPaymentOrderId !== null) return;
-
-    setContinuingPaymentOrderId(order.order_id);
-    try {
-      const response = await customerApi.checkout({ order_id: Number(order.order_id) });
-      const payload = response.data?.data ?? response.data ?? {};
-
-      if (payload.already_paid) {
-        showGlobalToast("Đơn hàng đã thanh toán thành công và đang chờ xác nhận.", "success");
-        await loadOrders(1, orderStatus);
-        return;
-      }
-
-      const paymentUrl = payload.pay_url;
-      if (!paymentUrl) {
-        throw new Error("Không nhận được liên kết thanh toán. Vui lòng thử lại sau.");
-      }
-
-      const parsedPaymentUrl = new URL(paymentUrl);
-      if (!["https:", "http:"].includes(parsedPaymentUrl.protocol)) {
-        throw new Error("Liên kết thanh toán không hợp lệ. Vui lòng thử lại sau.");
-      }
-
-      window.location.assign(parsedPaymentUrl.href);
-    } catch (error) {
-      const detailMessage =
-        Object.values(error?.fieldErrors || {})[0] ||
-        error?.message ||
-        "Không thể tiếp tục thanh toán đơn hàng.";
-      showGlobalToast(detailMessage, "error");
-    } finally {
-      setContinuingPaymentOrderId(null);
     }
   };
 
@@ -391,8 +354,6 @@ const navigate = useNavigate();
                       expanded={expandedOrderId === order.order_id}
                       onToggleDetails={toggleOrderDetails}
                       onCancelOrder={cancelOrder}
-                      onContinuePayment={continueOrderPayment}
-                      isContinuingPayment={continuingPaymentOrderId === order.order_id}
                       onOpenClaim={setClaimOrder}
                       onSwitchToClaimsTab={() => setActiveTab("claims")}
                     />

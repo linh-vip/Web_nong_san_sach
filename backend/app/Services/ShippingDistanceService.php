@@ -16,10 +16,14 @@ use Throwable;
 
 class ShippingDistanceService
 {
+    public function __construct(private GoongRequestRateLimiter $rateLimiter)
+    {
+    }
+
     /**
      * Lấy lộ trình lái xe từ nông trại trung tâm tới địa chỉ giao hàng.
      */
-    public function estimate(DiaChiGiaoHang $address): array
+    public function estimate(DiaChiGiaoHang $address, ?int $customerId = null): array
     {
         // Đọc đơn giá vận chuyển chung để áp dụng thống nhất cho mọi tuyến.
         $configuredPrice = DB::table('cau_hinh_he_thong')
@@ -57,6 +61,10 @@ class ShippingDistanceService
             && is_numeric($address->Vi_do)
             && is_numeric($address->Kinh_do)
         ) {
+            if ($customerId !== null) {
+                $this->rateLimiter->consumeForCustomer($customerId);
+            }
+
             try {
                 // Gọi Goong để lấy độ dài tuyến lái xe thay vì dùng khoảng cách chim bay.
                 $response = Http::acceptJson()

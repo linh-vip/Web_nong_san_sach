@@ -11,12 +11,16 @@ use RuntimeException;
 
 class GoongGeocodingService
 {
+    public function __construct(private GoongRequestRateLimiter $rateLimiter)
+    {
+    }
+
     /**
      * Geocode a full address on the server so clients cannot submit fabricated coordinates.
      *
      * @return array{latitude: float, longitude: float}
      */
-    public function geocode(string $address): array
+    public function geocode(string $address, ?int $customerId = null): array
     {
         // Định vị phải được thực hiện qua thông tin cấu hình phía máy chủ.
         $apiKey = config('services.goong.api_key');
@@ -24,6 +28,10 @@ class GoongGeocodingService
 
         if (! is_string($apiKey) || $apiKey === '' || ! is_string($endpoint) || $endpoint === '') {
             throw new RuntimeException('Goong Geocoding is not configured.');
+        }
+
+        if ($customerId !== null) {
+            $this->rateLimiter->consumeForCustomer($customerId);
         }
 
         $response = Http::acceptJson()

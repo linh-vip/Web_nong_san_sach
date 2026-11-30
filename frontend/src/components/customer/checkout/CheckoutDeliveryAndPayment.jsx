@@ -39,7 +39,6 @@ export default function CheckoutDeliveryAndPayment({
         </h2>
 
         <div className="space-y-2.5">
-          {/* Lựa chọn phương thức quyết định luồng thanh toán ở bước gửi đơn. */}
           <label
             className={`flex items-start gap-3 p-3.5 rounded-2xl border transition-all cursor-pointer ${
               paymentMethod === "ApiPay"
@@ -61,7 +60,7 @@ export default function CheckoutDeliveryAndPayment({
                 <span>Chuyển khoản trực tuyến ApiPay</span>
               </span>
               <span className="block text-[11.5px] text-[#5a6357] mt-0.5">
-                Quét mã QR hoặc mở liên kết để thanh toán an toàn.
+                Website demo chưa hỗ trợ thanh toán ApiPay.
               </span>
             </div>
           </label>

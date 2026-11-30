@@ -6,6 +6,7 @@
 
 namespace App\Http\Controllers\Api\Customer;
 
+use App\Exceptions\GoongRequestLimitExceededException;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Customer\StoreOrderRequest;
 use App\Models\DiaChiGiaoHang;
@@ -89,7 +90,7 @@ class RetailOrderController extends Controller
      */
     public function storeAddress(Request $request, GoongGeocodingService $geocoder): JsonResponse
     {
-        $userId = $request->user()->getAuthIdentifier();
+        $userId = (int) $request->user()->getAuthIdentifier();
 
         $validated = $request->validate([
             'recipient_name' => ['required', 'string', 'max:150'],
@@ -115,7 +116,7 @@ class RetailOrderController extends Controller
             'street' => $validated['detail_address'],
             'ward' => $validated['ward'],
             'province' => $validated['province'],
-        ], $geocoder);
+        ], $geocoder, $userId);
 
         $hasExisting = DiaChiGiaoHang::where('Ma_nguoi_dung', $userId)->exists();
         $isDefault = !empty($validated['is_default']) || !$hasExisting;
@@ -166,7 +167,7 @@ class RetailOrderController extends Controller
         int $id,
         GoongGeocodingService $geocoder
     ): JsonResponse {
-        $userId = $request->user()->getAuthIdentifier();
+        $userId = (int) $request->user()->getAuthIdentifier();
 
         $address = DiaChiGiaoHang::where('Ma_nguoi_dung', $userId)
             ->where('Ma_dia_chi', $id)
@@ -199,7 +200,7 @@ class RetailOrderController extends Controller
             'street' => $validated['detail_address'],
             'ward' => $validated['ward'],
             'province' => $validated['province'],
-        ], $geocoder);
+        ], $geocoder, $userId);
 
         $isDefault = !empty($validated['is_default']);
 
@@ -479,10 +480,11 @@ class RetailOrderController extends Controller
             'points_to_use' => ['sometimes', 'integer', 'min:0'],
         ]);
         $address = $this->addressForCustomer((int) $validated['address_id'], $request);
-        $this->refreshLegacyDefaultCoordinates($address, $geocoder);
+        $userId = (int) $request->user()->getAuthIdentifier();
+        $this->refreshLegacyDefaultCoordinates($address, $geocoder, $userId);
         $cart = $this->cartForCustomer($request);
         $items = $this->pricedItems($cart, $pricing);
-        $delivery = $this->estimateShipping($address, $shipping);
+        $delivery = $this->estimateShipping($address, $shipping, $userId);
         $subtotal = round((float) collect($items)->sum('line_total'), 2);
         $availablePoints = max(0, $rewards->balance((int) $request->user()->getAuthIdentifier()));
         $redemption = $rewards->calculateRedemption(
@@ -507,7 +509,7 @@ class RetailOrderController extends Controller
         OrderCreationService $orders
     ): JsonResponse {
         $userId = (int) $request->user()->getAuthIdentifier();
-        $paymentMethod = $request->validated('payment_method', 'ApiPay');
+        $paymentMethod = $request->validated('payment_method', 'COD');
         try {
             $result = $orders->createRetailOrder($userId, $request->validated());
         } catch (ShippingEstimationException $exception) {
@@ -552,14 +554,20 @@ class RetailOrderController extends Controller
             ->firstOrFail();
     }
 
-    private function geocodeAddress(array $address, GoongGeocodingService $geocoder): array
+    private function geocodeAddress(
+        array $address,
+        GoongGeocodingService $geocoder,
+        int $customerId
+    ): array
     {
         try {
             return $geocoder->geocode(implode(', ', [
                 $address['street'],
                 $address['ward'],
                 $address['province'],
-            ]));
+            ]), $customerId);
+        } catch (GoongRequestLimitExceededException $exception) {
+            throw $exception;
         } catch (ConnectionException|RuntimeException $exception) {
             Log::warning('Goong could not geocode a customer delivery address.', [
                 'exception' => $exception::class,
@@ -573,7 +581,8 @@ class RetailOrderController extends Controller
 
     private function refreshLegacyDefaultCoordinates(
         DiaChiGiaoHang $address,
-        GoongGeocodingService $geocoder
+        GoongGeocodingService $geocoder,
+        int $customerId
     ): void {
         if (
             abs((float) $address->Vi_do - self::LEGACY_DEFAULT_LATITUDE) > 0.0000001
@@ -586,7 +595,7 @@ class RetailOrderController extends Controller
             'street' => $address->Dia_chi_chi_tiet,
             'ward' => $address->Phuong_xa,
             'province' => $address->Tinh_thanh,
-        ], $geocoder);
+        ], $geocoder, $customerId);
 
         $address->update([
             'Vi_do' => $coordinates['latitude'],
@@ -635,10 +644,13 @@ class RetailOrderController extends Controller
 
     private function estimateShipping(
         DiaChiGiaoHang $address,
-        ShippingDistanceService $shipping
+        ShippingDistanceService $shipping,
+        int $customerId
     ): array {
         try {
-            return $shipping->estimate($address);
+            return $shipping->estimate($address, $customerId);
+        } catch (GoongRequestLimitExceededException $exception) {
+            throw $exception;
         } catch (ConnectionException|RuntimeException $exception) {
             Log::warning('Retail checkout could not estimate shipping.', [
                 'address_id' => $address->Ma_dia_chi,

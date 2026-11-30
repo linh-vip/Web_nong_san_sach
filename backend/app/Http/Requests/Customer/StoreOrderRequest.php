@@ -24,7 +24,14 @@ class StoreOrderRequest extends FormRequest
             'address_id' => ['required', 'integer', 'min:1'],
             'points_to_use' => ['sometimes', 'integer', 'min:0'],
             'note' => ['nullable', 'string', 'max:2000'],
-            'payment_method' => ['sometimes', 'string', Rule::in(['ApiPay', 'COD'])],
+            'payment_method' => ['sometimes', 'string', Rule::in(['COD'])],
+        ];
+    }
+
+    public function messages(): array
+    {
+        return [
+            'payment_method.in' => 'Thanh toán trực tuyến hiện đang tạm khóa. Vui lòng chọn thanh toán khi nhận hàng (COD).',
         ];
     }
 }

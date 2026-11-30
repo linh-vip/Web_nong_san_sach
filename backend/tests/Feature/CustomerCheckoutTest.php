@@ -2,16 +2,19 @@
 
 namespace Tests\Feature;
 
+use App\Exceptions\GoongRequestLimitExceededException;
 use App\Models\DiaChiGiaoHang;
 use App\Models\GioHang;
 use App\Models\NguoiDung;
 use App\Models\NongTrai;
+use App\Services\GoongGeocodingService;
 use App\Services\ShippingDistanceService;
 use Carbon\Carbon;
 use Illuminate\Http\Client\Request as ClientRequest;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\RateLimiter;
 use Tests\TestCase;
 
 class CustomerCheckoutTest extends TestCase
@@ -84,7 +87,7 @@ class CustomerCheckoutTest extends TestCase
         parent::tearDown();
     }
 
-    public function test_customer_can_quote_create_order_and_start_apipay_from_cart(): void
+    public function test_customer_can_place_cod_order_but_cannot_select_or_start_apipay(): void
     {
         $customer = NguoiDung::query()->findOrFail(5);
         GioHang::query()
@@ -134,13 +137,22 @@ class CustomerCheckoutTest extends TestCase
             }
         }
 
+        $this->actingAs($customer, 'sanctum')
+            ->postJson('/api/customer/checkout/orders', [
+                'address_id' => 1,
+                'payment_method' => 'ApiPay',
+                'note' => 'Gọi trước khi giao',
+            ])
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['payment_method']);
+
         $created = $this->actingAs($customer, 'sanctum')
             ->postJson('/api/customer/checkout/orders', [
                 'address_id' => 1,
                 'note' => 'Gọi trước khi giao',
             ])
             ->assertCreated()
-            ->assertJsonPath('data.status', 'Cho_thanh_toan')
+            ->assertJsonPath('data.status', 'Cho_xac_nhan')
             ->assertJsonPath('data.subtotal', 70000)
             ->assertJsonPath('data.distance_km', 12.5)
             ->assertJsonPath('data.shipping_fee', 25000)
@@ -152,7 +164,7 @@ class CustomerCheckoutTest extends TestCase
             'Ma_nguoi_dung' => 5,
             'Ma_dia_chi' => 1,
             'Loai_don' => 'Mua_le',
-            'Trang_thai' => 'Cho_thanh_toan',
+            'Trang_thai' => 'Cho_xac_nhan',
             'Tong_tien' => 95000,
             'Ghi_chu' => 'Gọi trước khi giao',
         ]);
@@ -192,53 +204,30 @@ class CustomerCheckoutTest extends TestCase
                 'order_id' => $orderId,
                 'bank_public_id' => 'attacker-controlled-bank',
             ])
-            ->assertCreated()
-            ->assertJsonPath('data.pay_url', 'https://pay.apipay.vn/test')
-            ->assertJsonPath('data.qr_url', 'https://app.apipay.vn/qr/test');
-
-        Http::assertSent(fn (ClientRequest $request): bool => $request->method() === 'POST'
-            && str_ends_with($request->url(), '/payment-requests')
-            && $request['bankPublicId'] === 'test-bank'
-        );
-
-        $paymentContent = DB::table('thanh_toan')
-            ->where('Ma_don_hang', $orderId)
-            ->value('Noi_dung_thanh_toan');
-        $webhookBody = json_encode([
-            'event' => 'transaction.in',
-            'data' => [
-                'transactionId' => 'checkout-transaction-1',
-                'content' => $paymentContent,
-                'amount' => '95000',
-                'type' => 'IN',
-                'transactionDate' => '2026-11-18T21:00:00+07:00',
-            ],
-        ], JSON_THROW_ON_ERROR);
-
-        $this->call(
-            'POST',
-            '/api/webhooks/apipay',
-            [],
-            [],
-            [],
-            [
-                'CONTENT_TYPE' => 'application/json',
-                'HTTP_ApiPay_Signature' => hash_hmac('sha256', $webhookBody, 'checkout-test-webhook-secret'),
-            ],
-            $webhookBody
-        )
-            ->assertOk()
-            ->assertJsonPath('matched', true);
+            ->assertUnprocessable()
+            ->assertJsonValidationErrors(['order_id']);
 
         $this->assertDatabaseHas('don_hang', [
             'Ma_don_hang' => $orderId,
             'Trang_thai' => 'Cho_xac_nhan',
         ]);
+        $this->assertDatabaseHas('thanh_toan', [
+            'Ma_don_hang' => $orderId,
+            'Phuong_thuc' => 'COD',
+            'Trang_thai' => 'Khoi_tao',
+        ]);
+        $this->assertDatabaseMissing('thanh_toan', [
+            'Ma_don_hang' => $orderId,
+            'Phuong_thuc' => 'ApiPay',
+        ]);
+        Http::assertNotSent(fn (ClientRequest $request): bool => str_contains(
+            $request->url(),
+            'app.apipay.vn'
+        ));
         $this->actingAs($customer, 'sanctum')
             ->getJson("/api/customer/checkout/orders/{$orderId}")
             ->assertOk()
-            ->assertJsonPath('data.status', 'Cho_xac_nhan')
-            ->assertJsonPath('data.payment_status', 'Thanh_cong');
+            ->assertJsonPath('data.status', 'Cho_xac_nhan');
     }
 
     public function test_customer_cannot_order_to_another_users_address_or_order_an_empty_cart(): void
@@ -326,7 +315,7 @@ class CustomerCheckoutTest extends TestCase
         ]);
     }
 
-    public function test_apipay_checkout_requires_webhook_configuration(): void
+    public function test_apipay_checkout_is_disabled_even_when_configured(): void
     {
         $customer = NguoiDung::query()->findOrFail(5);
         GioHang::query()
@@ -355,8 +344,7 @@ class CustomerCheckoutTest extends TestCase
         $this->actingAs($customer, 'sanctum')
             ->getJson('/api/customer/checkout/options')
             ->assertOk()
-            ->assertJsonPath('data.payment_configured', true)
-            ->assertJsonPath('data.webhook_configured', false)
+            ->assertJsonPath('data.enabled', false)
             ->assertJsonPath('data.ready', false);
 
         $this->actingAs($customer, 'sanctum')
@@ -364,7 +352,14 @@ class CustomerCheckoutTest extends TestCase
             ->assertUnprocessable()
             ->assertJsonValidationErrors(['order_id']);
 
-        $this->assertDatabaseMissing('thanh_toan', ['Ma_don_hang' => $orderId]);
+        $this->assertDatabaseMissing('thanh_toan', [
+            'Ma_don_hang' => $orderId,
+            'Phuong_thuc' => 'ApiPay',
+        ]);
+        Http::assertNotSent(fn (ClientRequest $request): bool => str_contains(
+            $request->url(),
+            'app.apipay.vn'
+        ));
     }
 
     public function test_system_shipping_rate_overrides_the_environment_fallback(): void
@@ -399,6 +394,52 @@ class CustomerCheckoutTest extends TestCase
             return $request->method() === 'GET'
                 && ($query['origins'] ?? null) === '10.771687,106.701978';
         });
+    }
+
+    public function test_goong_requests_are_limited_to_five_per_customer_per_day_across_services(): void
+    {
+        $customerId = 5;
+        $otherCustomerId = 6;
+        $testDate = Carbon::now()->toDateString();
+        RateLimiter::clear("goong:customer:{$customerId}:{$testDate}");
+        RateLimiter::clear("goong:customer:{$otherCustomerId}:{$testDate}");
+
+        $geocoder = app(GoongGeocodingService::class);
+        $shipping = app(ShippingDistanceService::class);
+        $address = DiaChiGiaoHang::query()->findOrFail(1);
+
+        for ($request = 0; $request < 3; $request++) {
+            $geocoder->geocode('12 Nguyen Trai, Ho Chi Minh City', $customerId);
+        }
+
+        for ($request = 0; $request < 2; $request++) {
+            $shipping->estimate($address, $customerId);
+        }
+
+        try {
+            $geocoder->geocode('12 Nguyen Trai, Ho Chi Minh City', $customerId);
+            $this->fail('The sixth Goong request should be rate limited.');
+        } catch (GoongRequestLimitExceededException $exception) {
+            $this->assertSame(429, $exception->getStatusCode());
+            $this->assertStringContainsString('5 lượt gọi Goong Maps', $exception->getMessage());
+        }
+
+        Http::assertSentCount(5);
+        $this->actingAs(NguoiDung::query()->findOrFail($customerId), 'sanctum')
+            ->postJson('/api/customer/checkout/quote', ['address_id' => 1])
+            ->assertStatus(429)
+            ->assertJsonPath(
+                'message',
+                'Bạn đã sử dụng hết 5 lượt gọi Goong Maps hôm nay. Vui lòng thử lại vào ngày mai.'
+            );
+        Http::assertSentCount(5);
+
+        $geocoder->geocode('12 Nguyen Trai, Ho Chi Minh City', $otherCustomerId);
+        Http::assertSentCount(6);
+
+        Carbon::setTestNow('2026-11-17 00:01:00');
+        $geocoder->geocode('12 Nguyen Trai, Ho Chi Minh City', $customerId);
+        Http::assertSentCount(7);
     }
 
     public function test_customer_can_place_a_cod_order_with_a_pending_cash_payment(): void

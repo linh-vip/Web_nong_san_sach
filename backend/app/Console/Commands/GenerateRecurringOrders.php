@@ -131,7 +131,10 @@ class GenerateRecurringOrders extends Command
                             $delivery = ['distance_km' => 0, 'shipping_fee' => 0];
                             if ($lockedRegistration->diaChi) {
                                 try {
-                                    $delivery = $shipping->estimate($lockedRegistration->diaChi);
+                                    $delivery = $shipping->estimate(
+                                        $lockedRegistration->diaChi,
+                                        (int) $lockedRegistration->Ma_nguoi_dung
+                                    );
                                 } catch (Throwable $exception) {
                                     // Ghi log lỗi và giữ mức phí mặc định để lịch sinh đơn vẫn tiếp tục.
                                     Log::warning('Recurring subscription shipping estimate failed; using zero delivery fee.', [

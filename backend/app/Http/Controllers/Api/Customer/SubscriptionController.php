@@ -9,22 +9,16 @@ namespace App\Http\Controllers\Api\Customer;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Customer\StoreSubscriptionRequest;
 use App\Models\DangKyGoi;
-use App\Models\GoiDinhKy;
 use App\Models\LichGiaoDinhKy;
 use App\Models\ThanhToan;
 use App\Services\ApiPayPaymentService;
-use App\Services\SubscriptionAddressGeocodingException;
-use App\Services\SubscriptionGeneratorService;
 use App\Traits\ApiResponse;
 use Carbon\CarbonImmutable;
-use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
-use RuntimeException;
 
 class SubscriptionController extends Controller
 {
@@ -160,165 +154,22 @@ class SubscriptionController extends Controller
         ];
     }
 
-    /**
-     * Lưu gói và toàn bộ lịch trong một transaction; đăng ký chỉ hoạt động sau ApiPay webhook.
-     */
-    public function store(
-        StoreSubscriptionRequest $request,
-        SubscriptionGeneratorService $subscriptions
-    ): JsonResponse {
-        $userId = (int) $request->user()->getAuthIdentifier();
-        try {
-            $registration = $subscriptions->registerSubscription($userId, $request->validated());
-        } catch (SubscriptionAddressGeocodingException) {
-            return $this->errorResponse(
-                message: 'Không thể xác định tọa độ địa chỉ. Vui lòng kiểm tra địa chỉ hoặc liên hệ quản trị viên.',
-                status: 422,
-                errorCode: self::ERR_BAD_REQUEST
-            );
-        }
-
-        return $this->successResponse(
-            message: 'Tạo đăng ký gói thành công. Vui lòng thanh toán để kích hoạt gói.',
-            data: [
-                'subscription_id' => (int) $registration->Ma_dang_ky,
-                'package_id' => (int) $registration->Ma_goi,
-                'start_date' => $registration->Ngay_bat_dau,
-                'end_date' => $registration->Ngay_ket_thuc,
-                'status' => $registration->Trang_thai,
-            ],
-            status: 201
+    public function store(StoreSubscriptionRequest $request): JsonResponse
+    {
+        return $this->errorResponse(
+            message: 'Đăng ký gói định kỳ hiện đang tạm khóa cùng với thanh toán trực tuyến.',
+            status: 403,
+            errorCode: self::ERR_FORBIDDEN
         );
     }
 
-    /**
-     * Tạo hoặc khôi phục yêu cầu ApiPay cho đăng ký đang chờ thanh toán.
-     */
-    public function checkout(
-        Request $request,
-        int $subscriptionId,
-        ApiPayPaymentService $apiPay
-    ): JsonResponse {
-        $bankPublicId = config('services.apipay.bank_public_id');
-
-        if (
-            ! is_string($bankPublicId)
-            || $bankPublicId === ''
-            || ! $apiPay->configurationStatus()['ready']
-        ) {
-            throw ValidationException::withMessages([
-                'subscription_id' => 'ApiPay chưa được cấu hình đầy đủ thông tin thanh toán và webhook.',
-            ]);
-        }
-
-        $userId = (int) $request->user()->getAuthIdentifier();
-        $registration = DangKyGoi::query()
-            ->where('Ma_dang_ky', $subscriptionId)
-            ->where('Ma_nguoi_dung', $userId)
-            ->firstOrFail();
-
-        if ($registration->Trang_thai !== 'Cho_thanh_toan') {
-            throw ValidationException::withMessages([
-                'subscription_id' => 'Đăng ký không ở trạng thái chờ thanh toán.',
-            ]);
-        }
-
-        $existingPayment = ThanhToan::query()
-            ->where('Ma_dang_ky_goi', $registration->Ma_dang_ky)
-            ->where('Phuong_thuc', 'ApiPay')
-            ->where('Trang_thai', 'Khoi_tao')
-            ->latest('Ma_thanh_toan')
-            ->first();
-
-        if ($existingPayment) {
-            if (! $existingPayment->Ma_yeu_cau_apipay) {
-                throw ValidationException::withMessages([
-                    'subscription_id' => 'Yêu cầu thanh toán trước có thể đã được ApiPay tiếp nhận; hãy kiểm tra trạng thái trước khi thử lại.',
-                ]);
-            }
-
-            $remotePayment = $apiPay->getPaymentRequest($existingPayment->Ma_yeu_cau_apipay);
-            if (($remotePayment['status'] ?? null) === 'ACTIVE' && ! empty($remotePayment['payUrl'])) {
-                return $this->paymentResponse($existingPayment, $remotePayment, 200);
-            }
-
-            if (in_array($remotePayment['status'] ?? null, ['EXPIRED', 'CANCELLED'], true)) {
-                $existingPayment->update(['Trang_thai' => 'That_bai']);
-            } else {
-                throw ValidationException::withMessages([
-                    'subscription_id' => 'Yêu cầu thanh toán hiện tại cần được đối soát trước khi thử lại.',
-                ]);
-            }
-        }
-
-        $payment = DB::transaction(function () use ($registration, $userId): ThanhToan {
-            $lockedRegistration = DangKyGoi::query()
-                ->whereKey($registration->Ma_dang_ky)
-                ->where('Ma_nguoi_dung', $userId)
-                ->lockForUpdate()
-                ->firstOrFail();
-
-            if ($lockedRegistration->Trang_thai !== 'Cho_thanh_toan') {
-                throw ValidationException::withMessages([
-                    'subscription_id' => 'Đăng ký đã thay đổi trạng thái.',
-                ]);
-            }
-
-            $pendingPaymentExists = ThanhToan::query()
-                ->where('Ma_dang_ky_goi', $lockedRegistration->Ma_dang_ky)
-                ->where('Phuong_thuc', 'ApiPay')
-                ->where('Trang_thai', 'Khoi_tao')
-                ->exists();
-
-            if ($pendingPaymentExists) {
-                throw ValidationException::withMessages([
-                    'subscription_id' => 'Đăng ký đã có yêu cầu thanh toán đang được khởi tạo.',
-                ]);
-            }
-
-            $package = GoiDinhKy::query()
-                ->whereKey($lockedRegistration->Ma_goi)
-                ->where('Trang_thai', 'Dang_mo')
-                ->lockForUpdate()
-                ->firstOrFail();
-            $amount = (float) $package->Gia_goi;
-
-            if ($amount < 1 || $amount > 300_000_000 || $amount !== (float) (int) $amount) {
-                throw ValidationException::withMessages([
-                    'subscription_id' => 'Giá gói không hợp lệ để thanh toán qua ApiPay.',
-                ]);
-            }
-
-            return ThanhToan::query()->create([
-                'Ma_dang_ky_goi' => $lockedRegistration->Ma_dang_ky,
-                'Phuong_thuc' => 'ApiPay',
-                'Noi_dung_thanh_toan' => 'DK' . $lockedRegistration->Ma_dang_ky . 'X' . Str::upper(Str::random(8)),
-                'So_tien' => (int) $amount,
-                'Trang_thai' => 'Khoi_tao',
-            ]);
-        });
-
-        try {
-            $remotePayment = $apiPay->createPaymentRequest(
-                $bankPublicId,
-                (int) $payment->So_tien,
-                $payment->Noi_dung_thanh_toan
-            );
-        } catch (ConnectionException | RuntimeException $exception) {
-            Log::warning('ApiPay subscription payment request could not be confirmed; keeping it pending for reconciliation.', [
-                'payment_id' => $payment->Ma_thanh_toan,
-                'exception' => $exception::class,
-            ]);
-
-            throw $exception;
-        }
-
-        $payment->update([
-            'Ma_yeu_cau_apipay' => $remotePayment['public_id'],
-            'Duong_dan_thanh_toan' => $remotePayment['pay_url'],
-        ]);
-
-        return $this->paymentResponse($payment, $remotePayment, 201);
+    public function checkout(Request $request, int $subscriptionId): JsonResponse
+    {
+        return $this->errorResponse(
+            message: 'Thanh toán trực tuyến cho gói định kỳ hiện đang tạm khóa.',
+            status: 403,
+            errorCode: self::ERR_FORBIDDEN
+        );
     }
 
     /**
@@ -401,26 +252,6 @@ class SubscriptionController extends Controller
             ]
         );
     }
-
-    private function paymentResponse(ThanhToan $payment, array $remote, int $status): JsonResponse
-    {
-        return $this->successResponse(
-            message: $status === 201
-                ? 'Khởi tạo thanh toán ApiPay cho gói thành công.'
-                : 'Lấy liên kết thanh toán ApiPay hiện có thành công.',
-            data: [
-                'payment_request_id' => $payment->Ma_yeu_cau_apipay ?? $remote['public_id'] ?? null,
-                'amount' => (int) $payment->So_tien,
-                'pay_url' => $remote['pay_url'] ?? $remote['payUrl'] ?? null,
-                'qr_url' => $remote['qr_url'] ?? $remote['qrUrl'] ?? null,
-                'status' => $remote['status'] ?? null,
-                'expires_at' => $remote['expires_at'] ?? $remote['expiresAt'] ?? null,
-            ],
-            status: $status
-        );
-    }
-
-
 
     /**
      * Hủy đăng ký gói định kỳ đang ở trạng thái chờ thanh toán.

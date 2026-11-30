@@ -6,6 +6,7 @@
 
 namespace App\Services;
 
+use App\Exceptions\GoongRequestLimitExceededException;
 use App\Models\DangKyGoi;
 use App\Models\DiaChiGiaoHang;
 use App\Models\GoiDinhKy;
@@ -53,7 +54,9 @@ class SubscriptionGeneratorService
 
                 try {
                     // Xác định tọa độ giao hàng để các bước sau tính khoảng cách chính xác.
-                    $coordinates = $this->geocoder->geocode($fullAddress);
+                    $coordinates = $this->geocoder->geocode($fullAddress, $userId);
+                } catch (GoongRequestLimitExceededException $exception) {
+                    throw $exception;
                 } catch (ConnectionException|RuntimeException $exception) {
                     Log::warning('Goong could not geocode a customer subscription address.', [
                         'exception' => $exception::class,

@@ -95,7 +95,6 @@ export default function SubscriptionScheduleForm({
   onWindowChange,
   onSubmit,
   isSubmitting,
-  apiPayReady,
   isPreviewOnly = false,
 }) {
   const selectedPackage = packages.find((item) => String(item.id) === String(packageId));
@@ -747,18 +746,16 @@ export default function SubscriptionScheduleForm({
                   </span>
                 </div>
               ) : (
-                !apiPayReady && (
-                  <div
-                    className="flex items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900"
-                    role="alert"
-                  >
-                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
-                    <span>
-                      ApiPay chưa được cấu hình đầy đủ thông tin thanh toán và webhook. Vui lòng
-                      liên hệ quản trị viên.
-                    </span>
-                  </div>
-                )
+                <div
+                  className="flex items-start gap-2 rounded-2xl border border-amber-200 bg-amber-50 p-3.5 text-xs text-amber-900"
+                  role="status"
+                >
+                  <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+                  <span>
+                    Đây là website demo nên hiện chưa hỗ trợ thanh toán ApiPay. Nhấn nút bên dưới
+                    để xem thông báo; hệ thống sẽ không tạo đăng ký thật.
+                  </span>
+                </div>
               )}
 
               <button
@@ -766,13 +763,14 @@ export default function SubscriptionScheduleForm({
                 disabled={
                   isPreviewOnly ||
                   isSubmitting ||
-                  !apiPayReady ||
                   !packageId ||
                   (addressMode === "saved" && !addressId) ||
                   !startDate ||
                   deliveryDays.length === 0
                 }
-                className="min-h-12 w-full rounded-2xl bg-[#00450d] hover:bg-[#006e1c] px-5 py-3.5 text-sm font-extrabold text-white shadow-sm transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00450d] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600 cursor-pointer inline-flex items-center justify-center gap-2"
+                className={`min-h-12 w-full rounded-2xl bg-[#00450d] hover:bg-[#006e1c] px-5 py-3.5 text-sm font-extrabold text-white shadow-sm transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#00450d] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:bg-slate-300 disabled:text-slate-600 cursor-pointer inline-flex items-center justify-center gap-2 ${
+                  isPreviewOnly ? "" : "opacity-60"
+                }`}
               >
                 <span>
                   {isPreviewOnly
